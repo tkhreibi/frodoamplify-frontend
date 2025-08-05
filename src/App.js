@@ -1,129 +1,124 @@
-import React, { useState } from 'react';
-import { Amplify } from 'aws-amplify';
+import React, { useState, useEffect } from 'react';
 import { generateClient } from 'aws-amplify/api';
-import awsExports from './aws-exports';
 import { createContent } from './graphql/mutations';
+import { listContents } from './graphql/queries';
+import './App.css';
 
-Amplify.configure(awsExports);
 const client = generateClient();
 
 function App() {
-  const [form, setForm] = useState({
+  const [formData, setFormData] = useState({
     site: '',
     category: '',
     terms: '',
   });
-  const [createdContent, setCreatedContent] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const [allContent, setAllContent] = useState([]);
 
-  const handleChange = (e) => {
-    setForm({ ...form, [e.target.name]: e.target.value });
+  // Helper to ensure site URL includes https://
+  const fixUrl = (url) => {
+    if (!url) return '';
+    return url.startsWith('http://') || url.startsWith('https://') ? url : `https://${url}`;
   };
 
+  // Load stored content from backend
+  useEffect(() => {
+    async function fetchContent() {
+      try {
+        const result = await client.graphql({ query: listContents });
+        setAllContent(result.data.listContents.items);
+      } catch (err) {
+        console.error('Error fetching content:', err);
+      }
+    }
+    fetchContent();
+  }, [submitted]); // re-fetch on submit
+
+  // Handle form change
+  const handleChange = (e) => {
+    setFormData({ ...formData, [e.target.name]: e.target.value });
+  };
+
+  // Handle form submit
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
-    setCreatedContent(null);
-
-    if (!form.site) {
-      setError('Site URL is required');
-      return;
-    }
-
-    setLoading(true);
-
     try {
-      const termsArray = form.terms
-        .split(',')
-        .map((term) => term.trim())
-        .filter((term) => term.length > 0);
-
-      const variables = {
-        input: {
-          site: form.site,
-          category: form.category,
-          terms: termsArray,
-        },
-      };
-
-      const result = await client.graphql({
+      await client.graphql({
         query: createContent,
-        variables,
+        variables: { input: formData },
       });
-
-      setCreatedContent(result.data.createContent);
-      setForm({ site: '', category: '', terms: '' });
-    } catch (err) {
-      setError('Failed to create content: ' + err.message);
-      console.error(err);
-    } finally {
-      setLoading(false);
+      setSubmitted(true);
+      setFormData({ site: '', category: '', terms: '' });
+    } catch (error) {
+      console.error('Error saving content:', error);
     }
   };
 
   return (
-    <div style={{ maxWidth: 600, margin: 'auto', padding: 20 }}>
-      <h1>Frodo Content Manager</h1>
-
-      <form onSubmit={handleSubmit}>
+    <div className="App" style={{ padding: '2rem' }}>
+      <h1>Frodo Union Content Submission</h1>
+      <form onSubmit={handleSubmit} style={{ marginBottom: '2rem' }}>
         <div>
-          <label>Site URL (required):</label><br />
+          <label>Site:</label>
           <input
-            type="url"
+            type="text"
             name="site"
-            value={form.site}
+            value={formData.site}
             onChange={handleChange}
-            placeholder="https://example.com"
             required
-            style={{ width: '100%', padding: 8, marginBottom: 10 }}
+            placeholder="example.com or https://example.com"
           />
         </div>
-
         <div>
-          <label>Category:</label><br />
+          <label>Category:</label>
           <input
             type="text"
             name="category"
-            value={form.category}
+            value={formData.category}
             onChange={handleChange}
-            placeholder="E-commerce, Blog, etc."
-            style={{ width: '100%', padding: 8, marginBottom: 10 }}
+            required
           />
         </div>
-
         <div>
-          <label>Terms (comma separated):</label><br />
-          <input
-            type="text"
+          <label>Terms:</label>
+          <textarea
             name="terms"
-            value={form.terms}
+            value={formData.terms}
             onChange={handleChange}
-            placeholder="term1, term2, term3"
-            style={{ width: '100%', padding: 8, marginBottom: 10 }}
+            required
           />
         </div>
-
-        <button type="submit" disabled={loading}>
-          {loading ? 'Saving...' : 'Save Content'}
-        </button>
+        <button type="submit">Save Content</button>
       </form>
 
-      {error && <p style={{ color: 'red' }}>{error}</p>}
+      {submitted && <p style={{ color: 'green' }}>✅ Content saved successfully!</p>}
 
-      {createdContent && (
-        <div style={{ marginTop: 20, padding: 10, border: '1px solid #ccc' }}>
-          <h2>Content Created Successfully</h2>
-          <p><strong>ID:</strong> {createdContent.id}</p>
-          <p>
-            <strong>Site:</strong>{' '}
-            <a href={createdContent.site} target="_blank" rel="noopener noreferrer">
-              {createdContent.site}
-            </a>
-          </p>
-          <p><strong>Category:</strong> {createdContent.category}</p>
-          <p><strong>Terms:</strong> {createdContent.terms.join(', ')}</p>
-        </div>
+      <h2>📋 Stored Content</h2>
+      {allContent.length === 0 ? (
+        <p>No content found.</p>
+      ) : (
+        <table border="1" cellPadding="8" style={{ borderCollapse: 'collapse', width: '100%' }}>
+          <thead>
+            <tr>
+              <th>Site</th>
+              <th>Category</th>
+              <th>Terms</th>
+            </tr>
+          </thead>
+          <tbody>
+            {allContent.map((item) => (
+              <tr key={item.id}>
+                <td>
+                  <a href={fixUrl(item.site)} target="_blank" rel="noopener noreferrer">
+                    {item.site}
+                  </a>
+                </td>
+                <td>{item.category}</td>
+                <td>{item.terms}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </div>
   );
